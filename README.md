@@ -56,10 +56,15 @@ constraints, and a few things that didn't work the first time.
   built-in Wi-Fi/Bluetooth panels. Hover it for your current task count, or
   turn on **Settings → Bar Count** to show a live Today/Inbox/All count
   right on the icon.
-- Panel lists matching tasks, sorted by due date then priority, color-coded
-  by Todoist priority (**p1 red, p2 yellow, p3 blue, p4 normal**). The Today
-  view splits into **Overdue** and **Today** sections so you can tell at a
-  glance what's actually late.
+- Panel lists matching tasks, color-coded by Todoist priority (**p1 red,
+  p2 yellow, p3 blue, p4 normal**).
+- **Sort By** options in Settings: sort tasks by **Date** (earliest/overdue
+  first, default), **Priority** (p1 → p4), **Name** (alphabetical A–Z), or
+  **Order** (natural Todoist manual order).
+- **Group By** options in Settings: organize tasks into sections with live
+  counts — **Default** (Today view splits into Overdue and Today), **Date**
+  (Overdue, Today, Tomorrow, Upcoming, No Due Date), **Priority** (Priority
+  1–4), **Project** (`# Project`), **Tag** (`@ tag`), or **None** (flat list).
 - Click the circle next to a task to mark it complete (updates instantly,
   syncs to Todoist in the background).
 - Quick-add box uses Todoist's own Quick Add parser — `p1`–`p4` priority,
@@ -69,7 +74,8 @@ constraints, and a few things that didn't work the first time.
 - **Today / Inbox / All** quick-view tabs above the list, plus a custom
   [Todoist filter](https://www.todoist.com/help/articles/introduction-to-filters-V98wIH)
   field in Settings for anything more specific (defaults to `today | overdue`).
-- Settings view (gear icon) to paste your API token and manage the above.
+- Settings view (gear icon) to manage your API token, filter, sorting,
+  grouping, bar count, keyboard shortcuts, and popup size.
 - Optional global keyboard shortcut (**Ctrl+Super+Y** by default, or record
   your own) to toggle the panel from anywhere — no mouse required.
 - Refreshes immediately whenever you open the popup, and whenever you add,
@@ -120,8 +126,9 @@ point never shifts as your count changes.
 - Type in the box at the top of the list and press Enter (or click **Add**)
   to create a task — see Quick Add syntax above (`p1`, `#Project`, dates).
 - The gear icon (or `p`) opens Settings, organized into **Account**,
-  **Default filter**, **Keyboard shortcut**, **General** (Refresh now,
-  Keyboard shortcuts), and **Advanced** (popup size) sections.
+  **Default filter**, **Sort by**, **Group by**, **Bar count**,
+  **Keyboard shortcut**, **General** (Refresh now, Keyboard shortcuts),
+  and **Advanced** (popup size) sections.
 - Middle-click the bar icon to refresh without opening the panel, or press
   `r` while the panel's open.
 
@@ -132,7 +139,7 @@ The whole panel is operable without a mouse:
 | Key | Action |
 | --- | --- |
 | `Escape` | Back out of Settings to the task list (works from any Settings field too); press again to close the panel. While the Add-a-task box has focus, just leaves the box instead |
-| `Tab` / `Shift+Tab` | Cycle Today → Inbox → All. Inside Settings, instead walks every control in order — token field, Save/Remove token, filter field + Apply, keybind buttons, and the General/Advanced buttons and steppers — scrolling as needed to keep the focused control in view |
+| `Tab` / `Shift+Tab` | Cycle Today → Inbox → All. Inside Settings, instead walks every control in order — token field, Save/Remove token, filter field + Apply, Sort by / Group by / Bar count chips, keybind buttons, and the General/Advanced buttons and steppers — scrolling as needed to keep the focused control in view |
 | `t` / `i` / `a` | Jump straight to the Today, Inbox, or All view. Inside Settings, `t` opens Todoist in the browser instead |
 | `p` | Toggle Settings open/closed |
 | `↑`/`↓` or `k`/`j` | Move the selection up/down the task list |
@@ -205,8 +212,8 @@ layout, the same as any other bar widget you add or remove through
 ## State files
 
 - `~/.local/state/omarchy/io.github.aryan-techie.todoist/settings.json` —
-  your Todoist API token, filter, quick-view, keyboard shortcut, and popup
-  size. Created
+  your Todoist API token, filter, quick-view, sort order, grouping,
+  keyboard shortcut, and popup size. Created
   on first save; the file is `chmod 600`'d right after writing since it holds
   a secret. Delete it (or use **Remove token** in Settings) to disconnect the
   plugin from your account.

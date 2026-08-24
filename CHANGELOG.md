@@ -2,6 +2,22 @@
 
 All notable user-facing changes to this plugin. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## v1.15 — Sort by and Group by options
+
+### Added
+
+- **Settings → Sort By**: sort tasks within each section by **Date** (soonest/overdue first, default), **Priority** (p1 → p4), **Name** (alphabetical A–Z), or **Order** (Todoist natural/manual order).
+- **Settings → Group By**: group tasks into clearly labeled sections with live task counts:
+  - **Default**: Today view splits into Overdue and Today; Inbox/All/Custom remain flat.
+  - **Date**: groups into Overdue, Today, Tomorrow, Upcoming, and No Due Date across any view.
+  - **Priority**: groups into Priority 1, Priority 2, Priority 3, and Priority 4 across any view.
+  - **Project**: groups by project name (e.g. `# Work`, `# Inbox`, `# Personal`).
+  - **Tag**: groups by primary tag (e.g. `@urgent`, `@work`, `NO TAGS`).
+  - **None**: single flat list with no section breaks.
+- Tasks now display their tags (`@tag`) alongside the due date in each row.
+- Re-sorting and re-grouping are instant and happen in memory without requiring extra network requests.
+- Full keyboard navigation support for all new Sort By and Group By buttons in Settings.
+
 ## v1.14 — Native panel styling
 
 ### Added

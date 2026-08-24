@@ -53,10 +53,20 @@ Panel {
     })
   }
 
+  // "due_date" | "priority" | "name" | "order"
+  property string sortBy: "due_date"
+  // "default" | "date" | "priority" | "project" | "tag" | "none"
+  property string groupBy: "default"
+  property var projectsMap: ({})
+  property var rawTasks: []
   property var tasks: []
   readonly property int taskCount: tasks.length
   onTasksChanged: {
     if (root.selectedTaskIndex >= root.tasks.length) root.selectedTaskIndex = root.tasks.length - 1
+  }
+
+  function updateSortedTasks() {
+    root.tasks = Model.sortedTasks(root.rawTasks, root.sortBy, root.groupBy, root.quickView, root.projectsMap)
   }
 
   // Keyboard cursor over the task list. -1 = nothing selected yet;
@@ -165,11 +175,24 @@ Panel {
   }
   readonly property int todayDueCount: root.quickView === "today" ? (root.tasks.length - root.overdueCount) : 0
 
+  readonly property var groupCounts: {
+    var counts = {}
+    for (var i = 0; i < root.tasks.length; i++) {
+      var key = Model.taskGroupKey(root.tasks[i], root.groupBy, root.quickView, root.projectsMap)
+      if (key) {
+        counts[key] = (counts[key] || 0) + 1
+      }
+    }
+    return counts
+  }
+
   function taskSectionTitle(index) {
-    if (root.quickView !== "today" || index < 0 || index >= root.tasks.length) return ""
-    var isOverdue = Model.taskIsOverdue(root.tasks[index])
-    if (index > 0 && Model.taskIsOverdue(root.tasks[index - 1]) === isOverdue) return ""
-    return isOverdue ? ("OVERDUE · " + root.overdueCount) : ("TODAY · " + root.todayDueCount)
+    if (index < 0 || index >= root.tasks.length) return ""
+    var currentKey = Model.taskGroupKey(root.tasks[index], root.groupBy, root.quickView, root.projectsMap)
+    if (!currentKey) return ""
+    if (index > 0 && Model.taskGroupKey(root.tasks[index - 1], root.groupBy, root.quickView, root.projectsMap) === currentKey) return ""
+    var count = (root.groupCounts && root.groupCounts[currentKey]) || 0
+    return Model.taskGroupTitle(currentKey, count, root.projectsMap)
   }
 
   // Stats grid shows whenever there's a token, we're not mid-settings, and
@@ -249,6 +272,10 @@ Panel {
     if (typeof parsed.filter === "string") root.filterQuery = Model.sanitizeFilter(parsed.filter)
     if (typeof parsed.quickView === "string" && ["today", "inbox", "all", "custom"].indexOf(parsed.quickView) !== -1)
       root.quickView = parsed.quickView
+    if (typeof parsed.sortBy === "string" && ["due_date", "priority", "name", "order"].indexOf(parsed.sortBy) !== -1)
+      root.sortBy = parsed.sortBy
+    if (typeof parsed.groupBy === "string" && ["default", "date", "priority", "project", "tag", "none"].indexOf(parsed.groupBy) !== -1)
+      root.groupBy = parsed.groupBy
     if (typeof parsed.keybind === "string") root.keybindCombo = parsed.keybind
     if (typeof parsed.panelWidth === "number") root.panelWidth = Math.max(260, Math.min(700, parsed.panelWidth))
     if (typeof parsed.panelHeight === "number") root.panelHeight = Math.max(240, Math.min(800, parsed.panelHeight))
@@ -264,6 +291,8 @@ Panel {
       apiToken: root.apiToken,
       filter: root.filterQuery,
       quickView: root.quickView,
+      sortBy: root.sortBy,
+      groupBy: root.groupBy,
       keybind: root.keybindCombo,
       panelWidth: root.panelWidth,
       panelHeight: root.panelHeight,
@@ -288,6 +317,7 @@ Panel {
 
   function clearToken() {
     root.apiToken = ""
+    root.rawTasks = []
     root.tasks = []
     root.errorText = ""
     root.settingsView = true
@@ -302,6 +332,20 @@ Panel {
     root.filterQuery = next
     persistSettings()
     refresh()
+  }
+
+  function setSortBy(sort) {
+    if (sort === root.sortBy) return
+    root.sortBy = sort
+    persistSettings()
+    root.updateSortedTasks()
+  }
+
+  function setGroupBy(group) {
+    if (group === root.groupBy) return
+    root.groupBy = group
+    persistSettings()
+    root.updateSortedTasks()
   }
 
   // ---- Popup size (Settings → Advanced).
@@ -326,6 +370,8 @@ Panel {
     var chain = [tokenField, saveTokenButton]
     if (root.apiToken !== "") chain.push(removeTokenButton)
     chain.push(filterField, filterApplyButton)
+    chain.push(sortByDateButton, sortByPriorityButton, sortByNameButton, sortByOrderButton)
+    chain.push(groupByDefaultButton, groupByDateButton, groupByPriorityButton, groupByProjectButton, groupByTagButton, groupByNoneButton)
     chain.push(barCountHideButton, barCountTodayButton, barCountInboxButton, barCountAllButton)
     if (root.recordingKeybind) {
       chain.push(applyKeybindButton, cancelKeybindButton)
@@ -484,9 +530,8 @@ Panel {
     var updated = {}
     for (var key in task) updated[key] = task[key]
     updated.content = newContent
-    var nextTasks = root.tasks.slice()
-    nextTasks[index] = updated
-    root.tasks = nextTasks
+    root.rawTasks = root.rawTasks.map(function(t) { return (t && t.id === task.id) ? updated : t })
+    root.updateSortedTasks()
 
     runAuthedCurl(editProc, ["curl", "-fsS", "--max-time", "10", "-K", "-", "-X", "POST",
       "-H", "Content-Type: application/json",
@@ -522,7 +567,8 @@ Panel {
     root.pendingDeleteTaskId = ""
     root.pendingDeleteTaskContent = ""
     if (taskId === "") return
-    root.tasks = root.tasks.filter(function(t) { return !t || t.id !== taskId })
+    root.rawTasks = root.rawTasks.filter(function(t) { return !t || t.id !== taskId })
+    root.updateSortedTasks()
     runAuthedCurl(deleteProc, ["curl", "-fsS", "--max-time", "10", "-K", "-", "-X", "DELETE",
       root.apiBase + "/tasks/" + encodeURIComponent(taskId)])
   }
@@ -545,6 +591,11 @@ Panel {
     return root.apiBase + "/tasks/filter?query=" + encodeURIComponent(query) + "&lang=en"
   }
 
+  function refreshProjects() {
+    if (root.apiToken === "" || projectsProc.running) return
+    runAuthedCurl(projectsProc, ["curl", "-fsS", "--max-time", "10", "-K", "-", root.apiBase + "/projects"])
+  }
+
   function refresh() {
     if (root.apiToken === "") {
       root.settingsView = true
@@ -555,6 +606,7 @@ Panel {
     root.loading = true
     root.errorText = ""
 
+    root.refreshProjects()
     runAuthedCurl(listProc, ["curl", "-fsS", "--max-time", "10", "-K", "-", root.urlForView(root.quickView)])
     // A fetch just actually started — push both poll timers' next tick out
     // from here rather than from whenever the panel happened to open, so a
@@ -627,8 +679,9 @@ Panel {
   function flushCompletedRemovals() {
     var ids = root.pendingRemovalIds
     root.pendingRemovalIds = []
-    root.tasks = root.tasks.filter(function(t) { return !t || ids.indexOf(t.id) === -1 })
+    root.rawTasks = root.rawTasks.filter(function(t) { return !t || ids.indexOf(t.id) === -1 })
     root.completingTaskIds = root.completingTaskIds.filter(function(id) { return ids.indexOf(id) === -1 })
+    root.updateSortedTasks()
     // Refresh now, once the strike-through/dim animation has actually
     // settled — not from actionProc's own success handler directly, which
     // could arrive before the 700ms delay above and have this task's row
@@ -762,8 +815,9 @@ Panel {
         if (raw === "") return
         try {
           var parsed = JSON.parse(raw)
-          var results = (parsed && parsed.results) ? parsed.results : []
-          root.tasks = Model.sortedTasks(results)
+          var results = Array.isArray(parsed) ? parsed : ((parsed && parsed.results) ? parsed.results : [])
+          root.rawTasks = results
+          root.updateSortedTasks()
           root.errorText = ""
           root.lastSyncedAt = Date.now()
           // Keeps the bar badge's "same tab" fast path maximally fresh
@@ -782,6 +836,36 @@ Panel {
       root.loading = false
       if (exitCode !== 0) root.errorText = Model.errorMessageForExit(exitCode, listErr.text)
       if (root.refreshPending) Qt.callLater(root.refresh)
+    }
+  }
+
+  Process {
+    id: projectsProc
+    stdout: StdioCollector {
+      id: projectsOut
+      waitForEnd: true
+      onStreamFinished: {
+        var raw = String(text || "").trim()
+        if (raw === "") return
+        try {
+          var parsed = JSON.parse(raw)
+          var list = Array.isArray(parsed) ? parsed : (parsed && parsed.results ? parsed.results : [])
+          var map = {}
+          for (var i = 0; i < list.length; i++) {
+            var p = list[i]
+            if (p && p.id) {
+              map[String(p.id)] = p.name || ("Project " + p.id)
+            }
+          }
+          root.projectsMap = map
+          root.updateSortedTasks()
+        } catch (e) {
+        }
+      }
+    }
+    stderr: StdioCollector {
+      id: projectsErr
+      waitForEnd: true
     }
   }
 
@@ -1049,6 +1133,8 @@ Panel {
 
     readonly property bool overdue: Model.taskIsOverdue(task)
     readonly property string dueLabel: Model.taskDueLabel(task)
+    readonly property string projectName: Model.taskProjectName(task, root.projectsMap)
+    readonly property string labelsText: Model.taskLabelsText(task)
     readonly property bool completing: task ? root.completingTaskIds.indexOf(task.id) !== -1 : false
     readonly property bool editing: root.editingTaskIndex === rowIndex
     // Todoist priority colors (API priority 4 = p1, the most urgent, down
@@ -1108,7 +1194,6 @@ Panel {
 
       Text {
         visible: !row.editing
-        height: visible ? implicitHeight : 0
         width: parent.width
         text: row.task ? row.task.content : ""
         opacity: row.completing ? 0.5 : 1.0
@@ -1129,15 +1214,68 @@ Panel {
         Keys.onEscapePressed: root.cancelEditTask()
       }
 
-      Text {
-        visible: row.dueLabel !== "" && !row.editing
-        height: visible ? implicitHeight : 0
+      Flow {
+        id: metaFlow
+        visible: !row.editing && (row.dueLabel !== "" || (row.projectName !== "" && row.projectName !== "Inbox" && row.projectName !== "No Project") || row.labelsText !== "")
         width: parent.width
-        text: row.dueLabel
-        color: row.overdue ? Color.urgent : Qt.darker(root.contentForeground, 1.5)
-        wrapMode: Text.WordWrap
-        font.family: root.contentFontFamily
-        font.pixelSize: Style.font.caption
+        height: childrenRect.height
+        spacing: Style.spacing.xs
+
+        Text {
+          id: dueText
+          visible: row.dueLabel !== ""
+          text: row.dueLabel
+          color: row.overdue ? Color.urgent : Qt.darker(root.contentForeground, 1.4)
+          font.family: root.contentFontFamily
+          font.pixelSize: Style.font.caption
+          topPadding: Style.space(2)
+          bottomPadding: Style.space(2)
+        }
+
+        Rectangle {
+          id: projectBadge
+          visible: row.projectName !== "" && row.projectName !== "Inbox" && row.projectName !== "No Project"
+          implicitWidth: projectText.implicitWidth + Style.space(8)
+          implicitHeight: projectText.implicitHeight + Style.space(4)
+          width: implicitWidth
+          height: implicitHeight
+          radius: Style.space(3)
+          color: Style.hoverFillFor(root.contentForeground, Color.accent)
+          border.width: 1
+          border.color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.2)
+
+          Text {
+            id: projectText
+            anchors.centerIn: parent
+            text: "#" + row.projectName
+            color: root.contentForeground
+            font.family: root.contentFontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+
+        Rectangle {
+          id: tagBadge
+          visible: row.labelsText !== ""
+          implicitWidth: tagText.implicitWidth + Style.space(8)
+          implicitHeight: tagText.implicitHeight + Style.space(4)
+          width: implicitWidth
+          height: implicitHeight
+          radius: Style.space(3)
+          color: Style.hoverFillFor(root.contentForeground, Color.accent)
+          border.width: 1
+          border.color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.2)
+
+          Text {
+            id: tagText
+            anchors.centerIn: parent
+            text: row.labelsText
+            color: Color.accent
+            font.family: root.contentFontFamily
+            font.pixelSize: Style.font.caption
+            font.weight: Font.Medium
+          }
+        }
       }
     }
   }
@@ -1488,6 +1626,156 @@ Panel {
                 id: filterApplyButton
                 text: "Apply"
                 onClicked: root.applyFilter(filterField.text)
+              }
+            }
+
+            PanelSeparator {
+              foreground: root.contentForeground
+            }
+
+            PanelSectionHeader {
+              text: "SORT BY"
+              foreground: root.contentForeground
+              fontFamily: root.contentFontFamily
+            }
+
+            Text {
+              width: parent.width
+              text: "Sort tasks within each section by due date, priority, name, or natural order."
+              wrapMode: Text.WordWrap
+              color: Qt.darker(root.contentForeground, 1.3)
+              font.family: root.contentFontFamily
+              font.pixelSize: Style.font.bodySmall
+            }
+
+            Row {
+              id: sortByRow
+              width: parent.width
+              clip: true
+              spacing: Style.spacing.sm
+
+              readonly property real cellWidth: (width - spacing * 3) / 4
+
+              NavButton {
+                id: sortByDateButton
+                width: sortByRow.cellWidth
+                text: "Date"
+                selected: root.sortBy === "due_date"
+                onClicked: root.setSortBy("due_date")
+              }
+
+              NavButton {
+                id: sortByPriorityButton
+                width: sortByRow.cellWidth
+                text: "Priority"
+                selected: root.sortBy === "priority"
+                onClicked: root.setSortBy("priority")
+              }
+
+              NavButton {
+                id: sortByNameButton
+                width: sortByRow.cellWidth
+                text: "Name"
+                selected: root.sortBy === "name"
+                onClicked: root.setSortBy("name")
+              }
+
+              NavButton {
+                id: sortByOrderButton
+                width: sortByRow.cellWidth
+                text: "Order"
+                selected: root.sortBy === "order"
+                onClicked: root.setSortBy("order")
+              }
+            }
+
+            PanelSeparator {
+              foreground: root.contentForeground
+            }
+
+            PanelSectionHeader {
+              text: "GROUP BY"
+              foreground: root.contentForeground
+              fontFamily: root.contentFontFamily
+            }
+
+            Text {
+              width: parent.width
+              text: "Group tasks into sections: Default (Today view split), Date, Priority, Project, Tag, or None."
+              wrapMode: Text.WordWrap
+              color: Qt.darker(root.contentForeground, 1.3)
+              font.family: root.contentFontFamily
+              font.pixelSize: Style.font.bodySmall
+            }
+
+            Column {
+              width: parent.width
+              spacing: Style.spacing.xs
+
+              Row {
+                id: groupByRow1
+                width: parent.width
+                clip: true
+                spacing: Style.spacing.sm
+
+                readonly property real cellWidth: (width - spacing * 2) / 3
+
+                NavButton {
+                  id: groupByDefaultButton
+                  width: groupByRow1.cellWidth
+                  text: "Default"
+                  selected: root.groupBy === "default"
+                  onClicked: root.setGroupBy("default")
+                }
+
+                NavButton {
+                  id: groupByDateButton
+                  width: groupByRow1.cellWidth
+                  text: "Date"
+                  selected: root.groupBy === "date"
+                  onClicked: root.setGroupBy("date")
+                }
+
+                NavButton {
+                  id: groupByPriorityButton
+                  width: groupByRow1.cellWidth
+                  text: "Priority"
+                  selected: root.groupBy === "priority"
+                  onClicked: root.setGroupBy("priority")
+                }
+              }
+
+              Row {
+                id: groupByRow2
+                width: parent.width
+                clip: true
+                spacing: Style.spacing.sm
+
+                readonly property real cellWidth: (width - spacing * 2) / 3
+
+                NavButton {
+                  id: groupByProjectButton
+                  width: groupByRow2.cellWidth
+                  text: "Project"
+                  selected: root.groupBy === "project"
+                  onClicked: root.setGroupBy("project")
+                }
+
+                NavButton {
+                  id: groupByTagButton
+                  width: groupByRow2.cellWidth
+                  text: "Tag"
+                  selected: root.groupBy === "tag"
+                  onClicked: root.setGroupBy("tag")
+                }
+
+                NavButton {
+                  id: groupByNoneButton
+                  width: groupByRow2.cellWidth
+                  text: "None"
+                  selected: root.groupBy === "none"
+                  onClicked: root.setGroupBy("none")
+                }
               }
             }
 
@@ -1913,9 +2201,8 @@ Panel {
             }
 
             PanelSectionHeader {
-              // The Today view splits into its own OVERDUE/TODAY row-anchored
-              // headers below instead of one generic label up here.
-              visible: root.apiToken !== "" && root.quickView !== "today"
+              // Shown when the list has no embedded group sections
+              visible: root.apiToken !== "" && !Model.hasGroupSections(root.groupBy, root.quickView)
               height: visible ? implicitHeight : 0
               text: root.quickViewLabel
               foreground: root.contentForeground
@@ -1948,13 +2235,11 @@ Panel {
 
                   PanelSeparator {
                     visible: delegateItem.index > 0 && delegateItem.sectionTitle !== ""
-                    height: visible ? implicitHeight : 0
                     foreground: root.contentForeground
                   }
 
                   PanelSectionHeader {
                     visible: delegateItem.sectionTitle !== ""
-                    height: visible ? implicitHeight : 0
                     text: delegateItem.sectionTitle
                     foreground: root.contentForeground
                     fontFamily: root.contentFontFamily
@@ -1977,7 +2262,6 @@ Panel {
               // stays quiet rather than growing the panel with a redundant
               // "Loading…" row underneath tasks that are already showing.
               visible: root.loading && root.tasks.length === 0
-              height: visible ? implicitHeight : 0
               width: parent.width
               text: "Loading…"
               color: Qt.darker(root.contentForeground, 1.3)
@@ -1987,7 +2271,6 @@ Panel {
 
             Text {
               visible: !root.loading && root.tasks.length === 0 && root.errorText === "" && root.apiToken !== ""
-              height: visible ? implicitHeight : 0
               width: parent.width
               text: root.emptyStateMessage
               color: Qt.darker(root.contentForeground, 1.3)
@@ -1997,7 +2280,6 @@ Panel {
 
             Text {
               visible: root.errorText !== ""
-              height: visible ? implicitHeight : 0
               width: parent.width
               text: root.errorText
               color: Color.urgent
