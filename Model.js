@@ -70,25 +70,40 @@ function taskPriorityGroup(task) {
 }
 
 function taskLabels(task) {
-  if (!task || !task.labels) return []
-  if (Array.isArray(task.labels)) {
+  if (!task || task.labels === undefined || task.labels === null) return []
+  var raw = task.labels
+
+  if (typeof raw === "string") {
+    var parts = raw.split(",")
+    var strList = []
+    for (var j = 0; j < parts.length; j++) {
+      var s = safeTrim(parts[j])
+      if (s !== "") strList.push(s)
+    }
+    return strList
+  }
+
+  if (Array.isArray(raw) || (typeof raw === "object" && typeof raw.length === "number")) {
     var list = []
-    for (var i = 0; i < task.labels.length; i++) {
-      var item = task.labels[i]
+    for (var i = 0; i < raw.length; i++) {
+      var item = raw[i]
       var name = typeof item === "string" ? safeTrim(item) : (item && item.name ? safeTrim(item.name) : "")
       if (name !== "") list.push(name)
     }
     return list
   }
-  if (typeof task.labels === "string") {
-    var parts = task.labels.split(",")
-    var arr = []
-    for (var j = 0; j < parts.length; j++) {
-      var s = safeTrim(parts[j])
-      if (s !== "") arr.push(s)
+
+  if (typeof raw === "object") {
+    var objList = []
+    var keys = Object.keys(raw)
+    for (var k = 0; k < keys.length; k++) {
+      var val = raw[keys[k]]
+      var valName = typeof val === "string" ? safeTrim(val) : (val && val.name ? safeTrim(val.name) : "")
+      if (valName !== "") objList.push(valName)
     }
-    return arr
+    return objList
   }
+
   return []
 }
 
