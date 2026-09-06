@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -442,6 +443,7 @@ Panel {
     root.quickView = view
     root.selectedTaskIndex = -1
     root.taskCursorActive = false
+    if (taskListView.count > 0) taskListView.positionViewAtBeginning()
     persistSettings()
     refresh()
   }
@@ -2212,13 +2214,21 @@ Panel {
             ListView {
               id: taskListView
               width: parent.width
-              height: Math.min(contentHeight, Style.space(320))
+              readonly property real availableHeight: Math.max(Style.space(120), scroll.height - (taskColumn.y + taskListView.y) - (errorLabel.visible ? errorLabel.implicitHeight + taskColumn.spacing : 0))
+              height: Math.min(contentHeight, availableHeight)
               spacing: Style.spacing.sm
               clip: true
               boundsBehavior: Flickable.StopAtBounds
               interactive: contentHeight > height
               model: root.tasks
               currentIndex: root.selectedTaskIndex
+              onCurrentIndexChanged: if (currentIndex >= 0) Qt.callLater(function() {
+                if (taskListView.count > 0) taskListView.positionViewAtIndex(currentIndex, ListView.Contain)
+              })
+
+              ScrollBar.vertical: ScrollBar {
+                policy: ScrollBar.AsNeeded
+              }
 
               delegate: Item {
                 id: delegateItem
@@ -2235,11 +2245,13 @@ Panel {
 
                   PanelSeparator {
                     visible: delegateItem.index > 0 && delegateItem.sectionTitle !== ""
+                    height: visible ? implicitHeight : 0
                     foreground: root.contentForeground
                   }
 
                   PanelSectionHeader {
                     visible: delegateItem.sectionTitle !== ""
+                    height: visible ? implicitHeight : 0
                     text: delegateItem.sectionTitle
                     foreground: root.contentForeground
                     fontFamily: root.contentFontFamily
@@ -2257,6 +2269,7 @@ Panel {
             }
 
             Text {
+              id: loadingLabel
               // Only shown for the initial fetch on an empty list — a
               // background/periodic refresh of an already-populated list
               // stays quiet rather than growing the panel with a redundant
@@ -2270,6 +2283,7 @@ Panel {
             }
 
             Text {
+              id: emptyLabel
               visible: !root.loading && root.tasks.length === 0 && root.errorText === "" && root.apiToken !== ""
               width: parent.width
               text: root.emptyStateMessage
@@ -2279,6 +2293,7 @@ Panel {
             }
 
             Text {
+              id: errorLabel
               visible: root.errorText !== ""
               width: parent.width
               text: root.errorText
